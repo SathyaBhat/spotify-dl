@@ -22,10 +22,7 @@ def fetch_tracks(sp, item_type, item_id):
             while True:
                 items = sp.playlist_items(
                     playlist_id=item_id,
-                    fields="items.track.name,items.track.artists(name, uri),"
-                    "items.track.album(name, release_date, total_tracks, images),"
-                    "items.track.track_number,total, next,offset,"
-                    "items.track.id",
+                    fields="items,total",
                     additional_types=["track"],
                     offset=offset,
                 )
@@ -34,10 +31,8 @@ def fetch_tracks(sp, item_type, item_id):
                     description="Fetching track info", total=len(items["items"])
                 )
                 for item in items["items"]:
-                    track_info = item.get("track")
-                    # If the user has a podcast in their playlist, there will be no track
-                    # Without this conditional, the program will fail later on when the metadata is fetched
-                    if track_info is None:
+                    track_info = item.get("item", item.get("track"))
+                    if not track_info or track_info.get("type") == "episode":
                         offset += 1
                         continue
                     track_album_info = track_info.get("album")
@@ -55,8 +50,8 @@ def fetch_tracks(sp, item_type, item_id):
                             else ""
                         )
                         album_total = track_album_info.get("total_tracks")
-                    if len(item["track"]["album"]["images"]) > 0:
-                        cover = item["track"]["album"]["images"][0]["url"]
+                    if len(track_album_info["images"]) > 0:
+                        cover = track_album_info["images"][0]["url"]
                     else:
                         cover = None
 

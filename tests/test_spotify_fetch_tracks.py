@@ -432,3 +432,25 @@ def test_album_and_track_fetch_keep_first_artist_genre():
     sp = client_with_artist({"name": "Artist", "genres": ["rock", "pop"]})
     assert fetch_tracks(sp, "album", "album-id")[0]["genre"] == "rock"
     assert fetch_tracks(sp, "track", "track-id")[0]["genre"] == "rock"
+
+
+def test_playlist_response_formats():
+    sp = MagicMock()
+    track = {
+        "name": "Song",
+        "artists": [{"name": "Artist"}],
+        "album": {"name": "Album", "images": [{"url": "cover.jpg"}]},
+    }
+    sp.playlist_items.side_effect = [
+        {"total": 4, "items": [{"item": None}, {"item": track}]},
+        {"total": 4, "items": [{"item": {"type": "episode"}}, {"track": track}]},
+    ]
+
+    songs = fetch_tracks(sp, "playlist", "playlist-id")
+
+    assert [(song["playlist_num"], song["cover"]) for song in songs] == [
+        (2, "cover.jpg"),
+        (4, "cover.jpg"),
+    ]
+    assert sp.playlist_items.call_args.kwargs["offset"] == 2
+    assert "items.track." not in sp.playlist_items.call_args.kwargs.get("fields", "")
