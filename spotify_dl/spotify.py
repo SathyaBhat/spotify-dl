@@ -4,6 +4,35 @@ from spotify_dl.utils import sanitize
 from rich.progress import Progress
 
 
+def _playlist_song(sp, item, position):
+    """Read a current or legacy playlist entry, keeping its one-based source position."""
+    track_info = item.get("item", item.get("track"))
+    if not track_info or track_info.get("type") == "episode":
+        return None
+    album = track_info.get("album") or {}
+    images = album.get("images") or []
+    artists = track_info.get("artists") or []
+    main_artist_id = artists[0].get("uri") if artists else None
+    genres = (
+        sp.artist(artist_id=main_artist_id).get("genres", [])
+        if main_artist_id
+        else []
+    )
+    return {
+        "name": track_info.get("name"),
+        "artist": ", ".join(artist["name"] for artist in artists),
+        "album": album.get("name"),
+        "year": (album.get("release_date") or "")[:4],
+        "num_tracks": album.get("total_tracks"),
+        "num": track_info.get("track_number"),
+        "playlist_num": position,
+        "cover": images[0]["url"] if images else None,
+        "genre": genres[0] if genres else "",
+        "spotify_id": track_info.get("id"),
+        "track_url": None,
+    }
+
+
 def fetch_tracks(sp, item_type, item_id):
     """
     Fetches tracks from the provided item_id.
@@ -31,63 +60,15 @@ def fetch_tracks(sp, item_type, item_id):
                     description="Fetching track info", total=len(items["items"])
                 )
                 for item in items["items"]:
-                    track_info = item.get("item", item.get("track"))
-                    if not track_info or track_info.get("type") == "episode":
-                        offset += 1
-                        continue
-                    track_album_info = track_info.get("album")
-                    track_num = track_info.get("track_number")
-                    spotify_id = track_info.get("id")
-                    track_name = track_info.get("name")
-                    track_artist = ", ".join(
-                        [artist["name"] for artist in track_info.get("artists")]
-                    )
-                    if track_album_info:
-                        track_album = track_album_info.get("name")
-                        track_year = (
-                            track_album_info.get("release_date")[:4]
-                            if track_album_info.get("release_date")
-                            else ""
-                        )
-                        album_total = track_album_info.get("total_tracks")
-                    if len(track_album_info["images"]) > 0:
-                        cover = track_album_info["images"][0]["url"]
-                    else:
-                        cover = None
-
-                    artists = track_info.get("artists")
-                    main_artist_id = (
-                        artists[0].get("uri", None) if len(artists) > 0 else None
-                    )
-                    genres = (
-                        sp.artist(artist_id=main_artist_id).get("genres", [])
-                        if main_artist_id
-                        else []
-                    )
-                    if len(genres) > 0:
-                        genre = genres[0]
-                    else:
-                        genre = ""
-                    songs_list.append(
-                        {
-                            "name": track_name,
-                            "artist": track_artist,
-                            "album": track_album,
-                            "year": track_year,
-                            "num_tracks": album_total,
-                            "num": track_num,
-                            "playlist_num": offset + 1,
-                            "cover": cover,
-                            "genre": genre,
-                            "spotify_id": spotify_id,
-                            "track_url": None,
-                        }
-                    )
                     offset += 1
+                    song = _playlist_song(sp, item, offset)
+                    if song is None:
+                        continue
+                    songs_list.append(song)
                     songs_fetched += 1
                     progress.update(
                         task_id=track_info_task,
-                        description=f"Fetching track info for \n{track_name}",
+                        description=f"Fetching track info for \n{song['name']}",
                         advance=1,
                     )
 

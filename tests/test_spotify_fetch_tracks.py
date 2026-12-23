@@ -7,6 +7,7 @@ import base64
 
 
 def spotify_auth():
+    """Build the Spotipy client used by the live catalog tests."""
     # test client ids, b64 for just to deter.
     client = spotipy.Spotify(
         auth_manager=SpotifyClientCredentials(
@@ -18,6 +19,7 @@ def spotify_auth():
 
 
 def test_spotify_playlist_fetch_one():
+    """Check the first playlist entry against its album and artist metadata."""
     sp = spotify_auth()
     url = "https://open.spotify.com/playlist/1EqaIF6DswCUE0I6gAzQQv?si=9BzJyGNRSGOZ-nsL66WmmA"
     item_type = "playlist"
@@ -38,6 +40,7 @@ def test_spotify_playlist_fetch_one():
 
 
 def test_spotify_playlist_fetch_more():
+    """Check that playlist order and track numbers are preserved independently."""
     sp = spotify_auth()
     url = "https://open.spotify.com/playlist/3cEYpjA9oz9GiPac4AsH4n"
     item_type = "playlist"
@@ -114,6 +117,7 @@ def test_spotify_playlist_fetch_more():
 
 
 def test_spotify_track_fetch_one():
+    """Check the metadata returned for a standalone Spotify track."""
     sp = spotify_auth()
     url = "https://open.spotify.com/track/2GpBrAoCwt48fxjgjlzMd4?si=xzZIHC5hSGuSEAXXkxgKiw"
     item_type = "track"
@@ -134,6 +138,7 @@ def test_spotify_track_fetch_one():
 
 
 def test_spotify_album_fetch_one():
+    """Verify the first track inherits its album metadata."""
     sp = spotify_auth()
     url = "https://open.spotify.com/album/1IVEQdX6Y37za9PMB0afPX?si=Hz8CMaYpTx2O0PeuDglKaA"
     item_type = "album"
@@ -372,6 +377,7 @@ def test_spotify_album_fetch_more():
 
 
 def test_spotify_playlist_fetch_local_file():
+    """Keep local tracks even when Spotify provides no ID or cover art."""
     sp = spotify_auth()
     url = "https://open.spotify.com/playlist/1TWZ36xJ8qkvSeAQQUvU5b?si=ad56b6bb085b4ab9"
     item_type = "playlist"
@@ -394,7 +400,7 @@ def test_spotify_playlist_fetch_local_file():
 
 
 def client_with_artist(artist):
-    # No network: the Spotify client is replaced by canned responses.
+    """Serve the same artist response for offline album and track lookups."""
     album = {
         "name": "Album",
         "release_date": "2025-01-01",
