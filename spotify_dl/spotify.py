@@ -94,7 +94,6 @@ def fetch_tracks(sp, item_type, item_id):
             while True:
                 album_info = sp.album(album_id=item_id)
                 items = sp.album_tracks(album_id=item_id, offset=offset)
-                total_songs = items.get("total")
                 track_album = album_info.get("name")
                 track_year = (
                     album_info.get("release_date")[:4]
