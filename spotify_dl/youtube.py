@@ -165,7 +165,6 @@ def find_and_download_songs(kwargs):
     """
     sponsorblock_postprocessor = []
     reference_file = kwargs["reference_file"]
-    files = {}
     with open(reference_file, "r", encoding="utf-8") as file:
         for line in file:
             temp = line.split(";")
@@ -199,14 +198,6 @@ def find_and_download_songs(kwargs):
             file_path = path.join(save_path, file_name)
 
             mp3file_path = f"{file_path}.mp3"
-
-            if save_path not in files:
-                path_files = set()
-                files[save_path] = path_files
-            else:
-                path_files = files[save_path]
-
-            path_files.add(f"{file_name}.mp3")
 
             if (
                 kwargs["no_overwrites"]
@@ -265,12 +256,30 @@ def find_and_download_songs(kwargs):
                     print(f"Failed to download {name}, make sure yt_dlp is up to date")
             if not kwargs["skip_mp3"]:
                 set_tags(temp, mp3file_path, kwargs)
-        if kwargs["remove_trailing_tracks"] == "y":
-            for save_path in files:
-                for f in os.listdir(save_path):
-                    if f not in files[save_path]:
-                        print(f"File {f} is not in the playlist anymore, we delete it")
-                        os.remove(path.join(save_path, f))
+
+
+def delete_trailing_tracks(kwargs):
+    """
+    Deletes the files that do not belong to any song of the reference file.
+    It needs the complete list, so it runs once, after all the downloads.
+    :param kwargs: dictionary of key value arguments used in download
+    """
+    files = {}
+    with open(kwargs["reference_file"], "r", encoding="utf-8") as file:
+        for line in file:
+            temp = line.split(";")
+            track = kwargs["track_db"][int(temp[-1])]
+            file_name = kwargs["file_name_f"](
+                name=temp[0], artist=temp[1], track_num=track.get("playlist_num")
+            )
+            files.setdefault(track["save_path"], set()).add(file_name)
+
+    for save_path, file_names in files.items():
+        for f in os.listdir(save_path):
+            # The extension is not always mp3, see the skip_mp3 option
+            if path.splitext(f)[0] not in file_names:
+                print(f"File {f} is not in the playlist anymore, we delete it")
+                os.remove(path.join(save_path, f))
 
 
 def multicore_find_and_download_songs(kwargs):
@@ -356,4 +365,6 @@ def download_songs(**kwargs):
         multicore_find_and_download_songs(kwargs)
     else:
         find_and_download_songs(kwargs)
+    if kwargs["remove_trailing_tracks"] == "y":
+        delete_trailing_tracks(kwargs)
     os.remove(reference_file)

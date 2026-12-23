@@ -2,6 +2,8 @@ import os
 import urllib
 import urllib.request
 from pathlib import Path
+from unittest.mock import MagicMock
+
 from mutagen.easyid3 import EasyID3
 from mutagen.id3 import APIC, ID3
 from mutagen.mp3 import MP3
@@ -149,3 +151,79 @@ def test_download_cover_none():
     assert music["album"][0] == "Queen II (Deluxe Edition 2011 Remaster)"
     assert music["genre"][0] == "classic rock"
     assert len(tags.getall("APIC")) == 0
+
+
+class InlineProcess:
+    """Runs the target of a multiprocessing.Process in the test process."""
+
+    def __init__(self, target, args):
+        self.target = target
+        self.args = args
+
+    def start(self):
+        self.target(*self.args)
+
+    def join(self):
+        pass
+
+
+def download_offline(monkeypatch, tmp_path, multi_core, skip_mp3):
+    # No network: the YouTube clients are replaced, a download makes an empty file.
+    extension = "webm" if skip_mp3 else "mp3"
+
+    def fake_ydl(ydl_opts):
+        ydl = MagicMock()
+        ydl.__enter__.return_value.download.side_effect = lambda _: Path(
+            ydl_opts["outtmpl"].replace("%(ext)s", extension)
+        ).touch()
+        return ydl
+
+    ytmusic = MagicMock()
+    ytmusic.__enter__.return_value.search.return_value = [
+        {"artists": [{"name": "Artist"}], "title": "Song", "videoId": "id"}
+    ]
+    monkeypatch.setattr(yt.yt_dlp, "YoutubeDL", fake_ydl)
+    monkeypatch.setattr(yt.ytmusicapi, "YTMusic", lambda: ytmusic)
+    monkeypatch.setattr(yt.multiprocessing, "Process", InlineProcess)
+    monkeypatch.setattr(yt, "set_tags", lambda *args: None)
+    monkeypatch.chdir(tmp_path)
+
+    save_path = tmp_path / "Playlist"
+    save_path.mkdir()
+    (save_path / f"Artist - Old song.{extension}").touch()
+    songs = [
+        {
+            "name": f"Song {num}",
+            "artist": "Artist",
+            "album": "Album",
+            "num": num,
+            "track_url": None,
+            "playlist_num": num,
+        }
+        for num in range(1, 5)
+    ]
+    yt.download_songs(
+        songs={"urls": [{"save_path": save_path, "songs": songs}]},
+        output_dir=str(tmp_path),
+        skip_mp3=skip_mp3,
+        no_overwrites=False,
+        remove_trailing_tracks="y",
+        use_sponsorblock="no",
+        file_name_f=yt.default_filename,
+        multi_core=multi_core,
+    )
+    assert sorted(os.listdir(save_path)) == [
+        f"Artist - Song {num}.{extension}" for num in range(1, 5)
+    ]
+
+
+def test_remove_trailing_tracks(monkeypatch, tmp_path):
+    download_offline(monkeypatch, tmp_path, multi_core=0, skip_mp3=False)
+
+
+def test_remove_trailing_tracks_multi_core(monkeypatch, tmp_path):
+    download_offline(monkeypatch, tmp_path, multi_core=2, skip_mp3=False)
+
+
+def test_remove_trailing_tracks_skip_mp3(monkeypatch, tmp_path):
+    download_offline(monkeypatch, tmp_path, multi_core=0, skip_mp3=True)
