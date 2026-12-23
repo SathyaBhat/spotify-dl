@@ -435,6 +435,7 @@ def test_album_and_track_fetch_keep_first_artist_genre():
 
 
 def test_playlist_response_formats():
+    """Preserve playlist positions and cover art across item and track responses."""
     sp = MagicMock()
     track = {
         "name": "Song",
