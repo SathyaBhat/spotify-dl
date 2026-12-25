@@ -4,6 +4,74 @@ from spotify_dl.utils import sanitize
 from rich.progress import Progress
 
 
+def _track_song(sp, track_info, position):
+    """Build song metadata for a standalone track or a one-based playlist position."""
+    album = track_info.get("album") or {}
+    images = album.get("images") or []
+    artists = track_info.get("artists") or []
+    main_artist_id = artists[0].get("uri") if artists else None
+    genres = (
+        sp.artist(artist_id=main_artist_id).get("genres", [])
+        if main_artist_id
+        else []
+    )
+    return {
+        "name": track_info.get("name"),
+        "artist": ", ".join(artist["name"] for artist in artists),
+        "album": album.get("name"),
+        "year": (album.get("release_date") or "")[:4],
+        "num_tracks": album.get("total_tracks"),
+        "num": track_info.get("track_number"),
+        "playlist_num": position,
+        "cover": images[0]["url"] if images else None,
+        "genre": genres[0] if genres else "",
+        "spotify_id": track_info.get("id"),
+        "track_url": None,
+    }
+
+
+def _playlist_tracks(sp, item_id):
+    """Advance the API offset even for unavailable entries and episodes."""
+    songs_list = []
+    offset = 0
+    with Progress() as progress:
+        songs_task = progress.add_task(description="Fetching songs from playlist..")
+        while True:
+            items = sp.playlist_items(
+                playlist_id=item_id,
+                fields="items,total",
+                additional_types=["track"],
+                offset=offset,
+            )
+            total_songs = items.get("total")
+            track_info_task = progress.add_task(
+                description="Fetching track info", total=len(items["items"])
+            )
+            for item in items["items"]:
+                offset += 1
+                track = item.get("item", item.get("track"))
+                if not track or track.get("type") == "episode":
+                    continue
+                song = _track_song(sp, track, offset)
+                songs_list.append(song)
+                progress.update(
+                    task_id=track_info_task,
+                    description=f"Fetching track info for \n{song['name']}",
+                    advance=1,
+                )
+
+            progress.update(
+                task_id=songs_task,
+                description=f"Fetched {len(songs_list)} of {total_songs} songs from the playlist",
+                advance=100,
+                total=total_songs,
+            )
+            if total_songs == offset:
+                break
+
+    return songs_list
+
+
 def fetch_tracks(sp, item_type, item_id):
     """
     Fetches tracks from the provided item_id.
@@ -14,98 +82,11 @@ def fetch_tracks(sp, item_type, item_id):
     """
     songs_list = []
     offset = 0
-    songs_fetched = 0
 
     if item_type == "playlist":
-        with Progress() as progress:
-            songs_task = progress.add_task(description="Fetching songs from playlist..")
-            while True:
-                items = sp.playlist_items(
-                    playlist_id=item_id,
-                    fields="items.track.name,items.track.artists(name, uri),"
-                    "items.track.album(name, release_date, total_tracks, images),"
-                    "items.track.track_number,total, next,offset,"
-                    "items.track.id",
-                    additional_types=["track"],
-                    offset=offset,
-                )
-                total_songs = items.get("total")
-                track_info_task = progress.add_task(
-                    description="Fetching track info", total=len(items["items"])
-                )
-                for item in items["items"]:
-                    track_info = item.get("track")
-                    # If the user has a podcast in their playlist, there will be no track
-                    # Without this conditional, the program will fail later on when the metadata is fetched
-                    if track_info is None:
-                        offset += 1
-                        continue
-                    track_album_info = track_info.get("album")
-                    track_num = track_info.get("track_number")
-                    spotify_id = track_info.get("id")
-                    track_name = track_info.get("name")
-                    track_artist = ", ".join(
-                        [artist["name"] for artist in track_info.get("artists")]
-                    )
-                    if track_album_info:
-                        track_album = track_album_info.get("name")
-                        track_year = (
-                            track_album_info.get("release_date")[:4]
-                            if track_album_info.get("release_date")
-                            else ""
-                        )
-                        album_total = track_album_info.get("total_tracks")
-                    if len(item["track"]["album"]["images"]) > 0:
-                        cover = item["track"]["album"]["images"][0]["url"]
-                    else:
-                        cover = None
+        return _playlist_tracks(sp, item_id)
 
-                    artists = track_info.get("artists")
-                    main_artist_id = (
-                        artists[0].get("uri", None) if len(artists) > 0 else None
-                    )
-                    genres = (
-                        sp.artist(artist_id=main_artist_id).get("genres", [])
-                        if main_artist_id
-                        else []
-                    )
-                    if len(genres) > 0:
-                        genre = genres[0]
-                    else:
-                        genre = ""
-                    songs_list.append(
-                        {
-                            "name": track_name,
-                            "artist": track_artist,
-                            "album": track_album,
-                            "year": track_year,
-                            "num_tracks": album_total,
-                            "num": track_num,
-                            "playlist_num": offset + 1,
-                            "cover": cover,
-                            "genre": genre,
-                            "spotify_id": spotify_id,
-                            "track_url": None,
-                        }
-                    )
-                    offset += 1
-                    songs_fetched += 1
-                    progress.update(
-                        task_id=track_info_task,
-                        description=f"Fetching track info for \n{track_name}",
-                        advance=1,
-                    )
-
-                progress.update(
-                    task_id=songs_task,
-                    description=f"Fetched {songs_fetched} of {total_songs} songs from the playlist",
-                    advance=100,
-                    total=total_songs,
-                )
-                if total_songs == offset:
-                    break
-
-    elif item_type == "album":
+    if item_type == "album":
         with Progress() as progress:
             album_songs_task = progress.add_task(
                 description="Fetching songs from the album.."
@@ -113,7 +94,6 @@ def fetch_tracks(sp, item_type, item_id):
             while True:
                 album_info = sp.album(album_id=item_id)
                 items = sp.album_tracks(album_id=item_id, offset=offset)
-                total_songs = items.get("total")
                 track_album = album_info.get("name")
                 track_year = (
                     album_info.get("release_date")[:4]
@@ -166,44 +146,7 @@ def fetch_tracks(sp, item_type, item_id):
                     break
 
     elif item_type == "track":
-        items = sp.track(track_id=item_id)
-        track_name = items.get("name")
-        album_info = items.get("album")
-        track_artist = ", ".join([artist["name"] for artist in items["artists"]])
-        if album_info:
-            track_album = album_info.get("name")
-            track_year = (
-                album_info.get("release_date")[:4]
-                if album_info.get("release_date")
-                else ""
-            )
-            album_total = album_info.get("total_tracks")
-        track_num = items["track_number"]
-        spotify_id = items["id"]
-        if len(items["album"]["images"]) > 0:
-            cover = items["album"]["images"][0]["url"]
-        else:
-            cover = None
-        genres = sp.artist(artist_id=items["artists"][0]["uri"]).get("genres", [])
-        if len(genres) > 0:
-            genre = genres[0]
-        else:
-            genre = ""
-        songs_list.append(
-            {
-                "name": track_name,
-                "artist": track_artist,
-                "album": track_album,
-                "year": track_year,
-                "num_tracks": album_total,
-                "num": track_num,
-                "playlist_num": offset + 1,
-                "cover": cover,
-                "genre": genre,
-                "track_url": None,
-                "spotify_id": spotify_id,
-            }
-        )
+        return [_track_song(sp, sp.track(track_id=item_id), 1)]
 
     return songs_list
 
